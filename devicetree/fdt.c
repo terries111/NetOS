@@ -1,6 +1,10 @@
 #include "../include/kernel.h"
 #include "fdt.h"
 
+/* ============================================================
+   Big-endian conversion
+   ============================================================ */
+
 static u32 read_be32(const void *address)
 {
     const u8 *p = (const u8 *)address;
@@ -11,10 +15,33 @@ static u32 read_be32(const void *address)
            ((u32)p[3]);
 }
 
+static u64 read_be64(const void *address)
+{
+    const volatile u8 *p =
+        (const volatile u8 *)address;
+
+    return ((u64)p[0] << 56) |
+           ((u64)p[1] << 48) |
+           ((u64)p[2] << 40) |
+           ((u64)p[3] << 32) |
+           ((u64)p[4] << 24) |
+           ((u64)p[5] << 16) |
+           ((u64)p[6] << 8)  |
+           ((u64)p[7]);
+}
 static u32 align4(u32 value)
 {
     return (value + 3U) & ~3U;
 }
+
+static bool range_valid(u32 offset, u32 size, u32 total)
+{
+    return offset <= total && size <= total - offset;
+}
+
+/* ============================================================
+   FDT validation
+   ============================================================ */
 
 bool fdt_validate(const void *address)
 {
@@ -36,23 +63,10 @@ bool fdt_validate(const void *address)
     u32 strings_size =
         read_be32(&header->size_dt_strings);
 
-    u32 version =
-        read_be32(&header->version);
+    u32 version = read_be32(&header->version);
 
     u32 compatible =
         read_be32(&header->last_comp_version);
-
-kprintf("\n[FDT DEBUG] Header inspection\n");
-
-kprintf("[FDT DEBUG] Magic: 0x%x\n", magic);
-kprintf("[FDT DEBUG] Total size: %u\n", total);
-kprintf("[FDT DEBUG] Structure offset: %u\n", structure);
-kprintf("[FDT DEBUG] Strings offset: %u\n", strings);
-kprintf("[FDT DEBUG] Reservation offset: %u\n", reservations);
-kprintf("[FDT DEBUG] Version: %u\n", version);
-kprintf("[FDT DEBUG] Compatible version: %u\n", compatible);
-kprintf("[FDT DEBUG] Structure size: %u\n", structure_size);
-kprintf("[FDT DEBUG] Strings size: %u\n", strings_size);
 
     if (magic != FDT_MAGIC)
         return false;
@@ -60,21 +74,409 @@ kprintf("[FDT DEBUG] Strings size: %u\n", strings_size);
     if (total < sizeof(fdt_header_t) || total > 0x1000000U)
         return false;
 
-    if (structure > total || strings > total ||
-        reservations > total)
-        return false;
-
-    if (structure_size > total - structure)
-        return false;
-
-    if (strings_size > total - strings)
-        return false;
-
     if (version < 16 || compatible > version)
+        return false;
+
+    if (!range_valid(structure, structure_size, total))
+        return false;
+
+    if (!range_valid(strings, strings_size, total))
+        return false;
+
+    if (reservations < sizeof(fdt_header_t) ||
+        reservations >= total)
+        return false;
+
+    if (structure < sizeof(fdt_header_t) ||
+        strings < sizeof(fdt_header_t))
         return false;
 
     return true;
 }
+
+/* ============================================================
+   FDT property string lookup
+   ============================================================ */
+
+static const char *fdt_string(
+    const u8 *base,
+    u32 total,
+    u32 strings_offset,
+    u32 strings_size,
+    u32 name_offset
+)
+{
+    if (name_offset >= strings_size)
+        return NULL;
+
+    u32 position = strings_offset + name_offset;
+
+    if (!range_valid(position, 1, total))
+        return NULL;
+
+    const char *name = (const char *)(base + position);
+
+    u32 remaining = strings_size - name_offset;
+
+    for (u32 i = 0; i < remaining; i++)
+    {
+        if (name[i] == '\0')
+            return name;
+    }
+
+    return NULL;
+}
+
+/* ============================================================
+   Read one or two big-endian address cells
+   ============================================================ */
+
+static bool read_cells(
+    const u8 *data,
+    u32 available,
+    u32 cells,
+    u64 *result
+)
+{
+    if (!result)
+        return false;
+
+    if (cells == 0 || cells > 2)
+        return false;
+
+    u32 required = cells * 4U;
+
+    if (available < required)
+        return false;
+
+    if (cells == 1)
+    {
+        *result = read_be32(data);
+    }
+    else
+    {
+        *result = read_be64(data);
+    }
+
+    return true;
+}
+
+/* ============================================================
+   Device-tree memory discovery
+   ============================================================ */
+
+bool fdt_get_memory_info(
+    const void *address,
+    fdt_memory_info_t *info
+)
+{
+    if (!address || !info)
+        return false;
+
+    if (!fdt_validate(address))
+        return false;
+
+    const u8 *base = (const u8 *)address;
+    const fdt_header_t *header = address;
+
+    u32 total = read_be32(&header->totalsize);
+
+    u32 structure_offset =
+        read_be32(&header->off_dt_struct);
+
+    u32 structure_size =
+        read_be32(&header->size_dt_struct);
+
+    u32 strings_offset =
+        read_be32(&header->off_dt_strings);
+
+    u32 strings_size =
+        read_be32(&header->size_dt_strings);
+
+    u32 reservations_offset =
+        read_be32(&header->off_mem_rsvmap);
+
+    info->memory_base = 0;
+    info->memory_size = 0;
+    info->reservation_count = 0;
+
+    u32 address_cells = 2;
+    u32 size_cells = 1;
+
+    u32 offset = structure_offset;
+    u32 end = structure_offset + structure_size;
+
+    u32 depth = 0;
+
+    bool memory_node[32] = { false };
+
+    bool found_memory = false;
+
+    /* --------------------------------------------------------
+       Parse the structure block
+       -------------------------------------------------------- */
+
+    while (offset <= end && end - offset >= 4)
+    {
+        u32 token = read_be32(base + offset);
+        offset += 4;
+
+        if (token == FDT_BEGIN_NODE)
+        {
+            if (depth >= 32)
+                return false;
+
+            u32 name_start = offset;
+            u32 length = 0;
+
+            while (length < end - name_start &&
+                   base[name_start + length] != '\0')
+            {
+                length++;
+            }
+
+            if (length >= end - name_start)
+                return false;
+
+            memory_node[depth] = false;
+
+            /*
+             * QEMU's memory node is named memory@40000000.
+             * Also support a node simply named "memory".
+             */
+
+            if (depth == 1)
+            {
+                const char *name =
+                    (const char *)(base + name_start);
+
+                if (length == 6 &&
+                    name[0] == 'm' &&
+                    name[1] == 'e' &&
+                    name[2] == 'm' &&
+                    name[3] == 'o' &&
+                    name[4] == 'r' &&
+                    name[5] == 'y')
+                {
+                    memory_node[depth] = true;
+                }
+                else if (length > 7 &&
+                         name[0] == 'm' &&
+                         name[1] == 'e' &&
+                         name[2] == 'm' &&
+                         name[3] == 'o' &&
+                         name[4] == 'r' &&
+                         name[5] == 'y' &&
+                         name[6] == '@')
+                {
+                    memory_node[depth] = true;
+                }
+            }
+
+            offset = align4(name_start + length + 1);
+            depth++;
+        }
+        else if (token == FDT_END_NODE)
+        {
+            if (depth == 0)
+                return false;
+
+            depth--;
+        }
+        else if (token == FDT_PROP)
+        {
+            if (end - offset < 8)
+                return false;
+
+            u32 length = read_be32(base + offset);
+            u32 name_offset = read_be32(base + offset + 4);
+
+            offset += 8;
+
+            if (length > end - offset)
+                return false;
+
+            const char *name = fdt_string(
+                base,
+                total,
+                strings_offset,
+                strings_size,
+                name_offset
+            );
+
+            if (!name)
+                return false;
+
+            const u8 *data = base + offset;
+
+            /* Root address and size cell definitions */
+
+            if (depth == 1)
+            {
+                if (length == 4)
+                {
+                    if (name[0] == '#' &&
+                        name[1] == 'a' &&
+                        name[2] == 'd' &&
+                        name[3] == 'd' &&
+                        name[4] == 'r')
+                    {
+                        address_cells = read_be32(data);
+                    }
+
+                    if (name[0] == '#' &&
+                        name[1] == 's' &&
+                        name[2] == 'i' &&
+                        name[3] == 'z' &&
+                        name[4] == 'e')
+                    {
+                        size_cells = read_be32(data);
+                    }
+                }
+            }
+
+            /* Identify memory using device_type */
+
+            if (depth == 2 &&
+                name[0] == 'd' &&
+                name[1] == 'e' &&
+                name[2] == 'v' &&
+                name[3] == 'i' &&
+                name[4] == 'c' &&
+                name[5] == 'e' &&
+                name[6] == '_' &&
+                name[7] == 't' &&
+                name[8] == 'y' &&
+                name[9] == 'p' &&
+                name[10] == 'e')
+            {
+                if (length >= 7 &&
+                    data[0] == 'm' &&
+                    data[1] == 'e' &&
+                    data[2] == 'm' &&
+                    data[3] == 'o' &&
+                    data[4] == 'r' &&
+                    data[5] == 'y' &&
+                    data[6] == '\0')
+                {
+                    memory_node[depth - 1] = true;
+                }
+            }
+
+            /* Extract the memory node's reg property */
+
+            if (depth == 2 &&
+                memory_node[depth - 1] &&
+                name[0] == 'r' &&
+                name[1] == 'e' &&
+                name[2] == 'g' &&
+                name[3] == '\0')
+            {
+                u64 memory_base;
+                u64 memory_size;
+
+                u32 address_bytes = address_cells * 4U;
+                u32 size_bytes = size_cells * 4U;
+
+                if (address_cells == 0 ||
+                    address_cells > 2 ||
+                    size_cells == 0 ||
+                    size_cells > 2)
+                {
+                    return false;
+                }
+
+                if (length < address_bytes + size_bytes)
+                    return false;
+
+                if (!read_cells(
+                    data,
+                    length,
+                    address_cells,
+                    &memory_base))
+                {
+                    return false;
+                }
+
+                if (!read_cells(
+                    data + address_bytes,
+                    length - address_bytes,
+                    size_cells,
+                    &memory_size))
+                {
+                    return false;
+                }
+
+                if (memory_size == 0 ||
+                    memory_base + memory_size < memory_base)
+                {
+                    return false;
+                }
+
+                info->memory_base = memory_base;
+                info->memory_size = memory_size;
+
+                found_memory = true;
+            }
+
+            offset = align4(offset + length);
+        }
+        else if (token == FDT_NOP)
+        {
+            continue;
+        }
+        else if (token == FDT_END)
+        {
+            break;
+        }
+        else
+        {
+            return false;
+        }
+    }
+
+    if (!found_memory)
+        return false;
+
+    /* --------------------------------------------------------
+       Parse the FDT memory reservation map
+       -------------------------------------------------------- */
+
+    offset = reservations_offset;
+
+    while (range_valid(offset, 16, total))
+    {
+        u64 reserved_address = read_be64(base + offset);
+        u64 reserved_size = read_be64(base + offset + 8);
+
+        offset += 16;
+
+        /* A zero/zero pair terminates the reservation map */
+
+        if (reserved_address == 0 && reserved_size == 0)
+            break;
+
+        if (reserved_size == 0 ||
+            reserved_address + reserved_size < reserved_address)
+        {
+            return false;
+        }
+
+        if (info->reservation_count >= FDT_MAX_RESERVATIONS)
+            return false;
+
+        u32 index = info->reservation_count++;
+
+        info->reservations[index].address = reserved_address;
+        info->reservations[index].size = reserved_size;
+    }
+
+    return true;
+}
+
+/* ============================================================
+   Device-tree inspection
+   ============================================================ */
 
 void fdt_inspect(const void *address)
 {
@@ -192,6 +594,7 @@ void fdt_inspect(const void *address)
     }
 
     kprintf("[FDT] Nodes discovered: %u\n", node_count);
+
     kprintf("[FDT] Properties discovered: %u\n",
             property_count);
 

@@ -26,13 +26,7 @@ CFLAGS := \
 ASFLAGS := \
     -mcpu=cortex-a53
 
-LDFLAGS := \
-    -nostdlib \
-    -static \
-    -no-pie \
-    -Wl,-T,linker.ld \
-    -Wl,--build-id=none \
-    -Wl,-Map=$(BUILD)/netos.map
+LDFLAGS := -nostdlib -static -no-pie -Wl,-z,max-page-size=4096 -Wl,-T,linker.ld -Wl,--build-id=none -Wl,-Map=build/netos.map
 
 C_SOURCES := \
     kernel/main.c \
