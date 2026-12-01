@@ -1,6 +1,7 @@
 
 #include "../include/kernel.h"
 #include "../devicetree/fdt.h"
+#include "../mm/pmm.h"
 
 NORETURN void kernel_main(u64 dtb_address)
 {
@@ -121,6 +122,82 @@ NORETURN void kernel_main(u64 dtb_address)
     }
 
     log_info("Physical memory discovery completed");
+
+    /* Initialize physical page allocator */
+
+    log_info("Initializing physical memory manager");
+
+    u32 dtb_size =
+        fdt_get_total_size((const void *)dtb_address);
+
+    if (dtb_size == 0)
+        kernel_panic("Unable to determine device tree size");
+
+    if (!pmm_init(
+            &memory_info,
+            dtb_address,
+            dtb_size))
+    {
+        kernel_panic("Physical memory manager initialization failed");
+    }
+
+    /* Test physical page allocation */
+
+    log_info("Testing physical page allocator");
+
+    u64 test_page_a = pmm_alloc_page();
+    u64 test_page_b = pmm_alloc_page();
+    u64 test_page_c = pmm_alloc_page();
+
+    if (test_page_a == 0 ||
+        test_page_b == 0 ||
+        test_page_c == 0)
+    {
+        kernel_panic("Physical page allocation test failed");
+    }
+
+    if (test_page_a == test_page_b ||
+        test_page_a == test_page_c ||
+        test_page_b == test_page_c)
+    {
+        kernel_panic("Allocator returned duplicate pages");
+    }
+
+    if (!pmm_free_page(test_page_a))
+        kernel_panic("Physical page deallocation failed");
+
+    if (pmm_free_page(test_page_a))
+        kernel_panic("Allocator accepted a duplicate free");
+
+    if (!pmm_free_page(test_page_b) ||
+        !pmm_free_page(test_page_c))
+    {
+        kernel_panic("Physical page deallocation failed");
+    }
+
+    log_info("Physical page allocation tests passed");
+
+    /* Display memory statistics */
+
+    pmm_stats_t pmm_stats;
+    pmm_get_stats(&pmm_stats);
+
+    kprintf("[PMM] Total pages:     %llu\n",
+            (unsigned long long)pmm_stats.total_pages);
+
+    kprintf("[PMM] Free pages:      %llu\n",
+            (unsigned long long)pmm_stats.free_pages);
+
+    kprintf("[PMM] Reserved pages:  %llu\n",
+            (unsigned long long)pmm_stats.reserved_pages);
+
+    kprintf("[PMM] Allocated pages: %llu\n",
+            (unsigned long long)pmm_stats.allocated_pages);
+
+    kprintf("[PMM] Page size:       %u bytes\n",
+            NETOS_PAGE_SIZE);
+
+
 
     /* ========================================================
        6. Inspect kernel memory layout

@@ -37,6 +37,7 @@ C_SOURCES := \
     kernel/exception.c \
     drivers/uart/pl011.c \
     mm/memory_map.c \
+    mm/pmm.c \
     devicetree/fdt.c
 
 ASM_SOURCES := \

@@ -44,6 +44,8 @@ typedef struct
 
 } fdt_memory_info_t;
 
+u32 fdt_get_total_size(const void *address);
+
 bool fdt_validate(const void *address);
 
 bool fdt_get_memory_info(

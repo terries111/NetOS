@@ -600,3 +600,15 @@ void fdt_inspect(const void *address)
 
     log_info("Device tree inspection completed");
 }
+
+u32 fdt_get_total_size(const void *address)
+{
+    if (!fdt_validate(address))
+        return 0;
+
+    const fdt_header_t *header =
+        (const fdt_header_t *)address;
+
+    return read_be32(&header->totalsize);
+}
+
