@@ -36,6 +36,9 @@ C_SOURCES := \
     kernel/cpu.c \
     kernel/exception.c \
     drivers/uart/pl011.c \
+    drivers/interrupt/gicv2.c \
+    drivers/interrupt/interrupt.c \
+    drivers/timer/timer.c \
     mm/memory_map.c \
     mm/pmm.c \
     mm/mmu.c \

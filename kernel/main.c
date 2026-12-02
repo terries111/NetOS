@@ -1,9 +1,11 @@
-
+#include "../drivers/interrupt/interrupt.h"
 #include "../include/kernel.h"
 #include "../devicetree/fdt.h"
 #include "../mm/pmm.h"
 #include "../mm/mmu.h"
 #include "../mm/heap.h"
+#include "../drivers/interrupt/gicv2.h"
+#include "../drivers/timer/timer.h"
 
 NORETURN void kernel_main(u64 dtb_address)
 {
@@ -90,6 +92,39 @@ NORETURN void kernel_main(u64 dtb_address)
         kernel_panic("Physical memory discovery failed");
     }
 
+    /* ========================================================
+       5A. Discover GICv2 hardware
+       ======================================================== */
+
+    log_info("Discovering GICv2 interrupt controller");
+
+    fdt_device_info_t gic_info;
+
+    if (!fdt_get_device_info(
+            (const void *)dtb_address,
+            "arm,cortex-a15-gic",
+            &gic_info))
+    {
+        kernel_panic("GICv2 device discovery failed");
+    }
+
+    if (gic_info.reg_count < 2)
+    {
+        kernel_panic("GICv2 register regions missing");
+    }
+
+    kprintf(
+        "[GIC] Distributor: 0x%llx, size: 0x%llx\n",
+        (unsigned long long)gic_info.regs[0].address,
+        (unsigned long long)gic_info.regs[0].size
+    );
+
+    kprintf(
+        "[GIC] CPU interface: 0x%llx, size: 0x%llx\n",
+        (unsigned long long)gic_info.regs[1].address,
+        (unsigned long long)gic_info.regs[1].size
+    );
+
     u64 memory_end =
         memory_info.memory_base + memory_info.memory_size;
 
@@ -121,6 +156,7 @@ NORETURN void kernel_main(u64 dtb_address)
             (unsigned long long)memory_info.reservations[i].address,
             (unsigned long long)memory_info.reservations[i].size
         );
+
     }
 
     log_info("Physical memory discovery completed");
@@ -218,6 +254,30 @@ NORETURN void kernel_main(u64 dtb_address)
 
     if (!mmu_is_enabled())
         kernel_panic("AArch64 MMU is not enabled");
+    /* ========================================================
+       7A. Initialize GICv2 interrupt controller
+       ======================================================== */
+
+    log_info("Initializing GICv2 interrupt controller");
+
+    if (!gicv2_init(
+            gic_info.regs[0].address,
+            gic_info.regs[1].address))
+    {
+        kernel_panic("GICv2 initialization failed");
+    }
+    interrupt_init();
+    log_info("Initializing ARM generic timer");
+
+    if (!timer_init())
+        kernel_panic("Timer initialization failed");
+
+    if (!gicv2_enable_interrupt(TIMER_INTERRUPT_ID))
+        kernel_panic("Timer GIC interrupt enable failed");
+
+    log_info("ARM generic timer initialized");
+
+    log_info("GICv2 initialization completed");
 
     /* ========================================================
        8. Test virtual-to-physical address translation
@@ -475,12 +535,37 @@ NORETURN void kernel_main(u64 dtb_address)
 
     uart_puts("============================================\n");
 
-    /* ========================================================
-       8. Temporary kernel idle loop
-       ======================================================== */
+/* ========================================================
+   9. Enable IRQs and test the generic timer
+   ======================================================== */
 
-    while (1)
+u64 last_reported_tick = 0;
+
+log_info("Enabling CPU IRQ exceptions");
+
+/* Unmask IRQ exceptions (DAIF.I). */
+
+__asm__ volatile(
+    "msr daifclr, #2"
+    ::: "memory"
+);
+
+log_info("CPU IRQ exceptions enabled");
+
+while (1)
+{
+    u64 ticks = timer_get_ticks();
+
+    if (ticks >= last_reported_tick + 10)
     {
-        __asm__ volatile ("wfi");
+        last_reported_tick += 10;
+
+        kprintf(
+            "[TIMER] Tick count: %llu\n",
+            (unsigned long long)ticks
+        );
     }
+
+    __asm__ volatile("wfi");
+}
 }

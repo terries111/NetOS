@@ -491,6 +491,329 @@ bool fdt_get_memory_info(
    Device-tree inspection
    ============================================================ */
 
+/* ============================================================
+   Generic device-tree device discovery
+   ============================================================ */
+
+typedef struct
+{
+    u32 address_cells;
+    u32 size_cells;
+
+    u32 reg_address_cells;
+    u32 reg_size_cells;
+
+    const u8 *reg_data;
+    u32 reg_length;
+
+    bool compatible_match;
+
+} fdt_device_node_t;
+
+
+static bool fdt_name_equals(
+    const char *name,
+    const char *expected
+)
+{
+    if (!name || !expected)
+        return false;
+
+    u32 i = 0;
+
+    while (name[i] && expected[i])
+    {
+        if (name[i] != expected[i])
+            return false;
+
+        i++;
+    }
+
+    return name[i] == '\0' && expected[i] == '\0';
+}
+
+
+static bool fdt_compatible_matches(
+    const u8 *data,
+    u32 length,
+    const char *compatible
+)
+{
+    if (!data || !compatible || length == 0)
+        return false;
+
+    u32 position = 0;
+
+    while (position < length)
+    {
+        u32 string_length = 0;
+
+        while (position + string_length < length &&
+               data[position + string_length] != '\0')
+        {
+            string_length++;
+        }
+
+        if (position + string_length >= length)
+            return false;
+
+        if (string_length == 0)
+            return false;
+
+        if (fdt_name_equals(
+            (const char *)(data + position),
+            compatible))
+        {
+            return true;
+        }
+
+        position += string_length + 1;
+    }
+
+    return false;
+}
+
+
+bool fdt_get_device_info(
+    const void *address,
+    const char *compatible,
+    fdt_device_info_t *info
+)
+{
+    if (!address || !compatible || !info)
+        return false;
+
+    if (!fdt_validate(address))
+        return false;
+
+    const u8 *base = (const u8 *)address;
+    const fdt_header_t *header = address;
+
+    u32 total = read_be32(&header->totalsize);
+
+    u32 structure_offset =
+        read_be32(&header->off_dt_struct);
+
+    u32 structure_size =
+        read_be32(&header->size_dt_struct);
+
+    u32 strings_offset =
+        read_be32(&header->off_dt_strings);
+
+    u32 strings_size =
+        read_be32(&header->size_dt_strings);
+
+    u32 offset = structure_offset;
+    u32 end = structure_offset + structure_size;
+
+    u32 depth = 0;
+
+    fdt_device_node_t nodes[32];
+
+    info->reg_count = 0;
+
+    while (offset <= end && end - offset >= 4)
+    {
+        u32 token = read_be32(base + offset);
+        offset += 4;
+
+        if (token == FDT_BEGIN_NODE)
+        {
+            if (depth >= 32)
+                return false;
+
+            u32 name_start = offset;
+            u32 length = 0;
+
+            while (length < end - name_start &&
+                   base[name_start + length] != '\0')
+            {
+                length++;
+            }
+
+            if (length >= end - name_start)
+                return false;
+
+            fdt_device_node_t *node = &nodes[depth];
+
+            node->address_cells = 2;
+            node->size_cells = 1;
+
+            node->reg_address_cells =
+                depth == 0 ? 2 :
+                nodes[depth - 1].address_cells;
+
+            node->reg_size_cells =
+                depth == 0 ? 1 :
+                nodes[depth - 1].size_cells;
+
+            node->reg_data = NULL;
+            node->reg_length = 0;
+            node->compatible_match = false;
+
+            offset = align4(name_start + length + 1);
+
+            if (offset > end)
+                return false;
+
+            depth++;
+        }
+        else if (token == FDT_END_NODE)
+        {
+            if (depth == 0)
+                return false;
+
+            fdt_device_node_t *node = &nodes[depth - 1];
+
+            if (node->compatible_match)
+            {
+                if (!node->reg_data || node->reg_length == 0)
+                    return false;
+
+                u32 address_bytes =
+                    node->reg_address_cells * 4U;
+
+                u32 size_bytes =
+                    node->reg_size_cells * 4U;
+
+                u32 tuple_size = address_bytes + size_bytes;
+
+                if (node->reg_address_cells == 0 ||
+                    node->reg_address_cells > 2 ||
+                    node->reg_size_cells == 0 ||
+                    node->reg_size_cells > 2 ||
+                    tuple_size == 0 ||
+                    node->reg_length % tuple_size != 0)
+                {
+                    return false;
+                }
+
+                u32 count = node->reg_length / tuple_size;
+
+                if (count == 0 || count > FDT_MAX_REGIONS)
+                    return false;
+
+                for (u32 i = 0; i < count; i++)
+                {
+                    const u8 *entry =
+                        node->reg_data + i * tuple_size;
+
+                    u64 region_address;
+                    u64 region_size;
+
+                    if (!read_cells(
+                        entry,
+                        address_bytes,
+                        node->reg_address_cells,
+                        &region_address))
+                    {
+                        return false;
+                    }
+
+                    if (!read_cells(
+                        entry + address_bytes,
+                        size_bytes,
+                        node->reg_size_cells,
+                        &region_size))
+                    {
+                        return false;
+                    }
+
+                    if (region_size == 0 ||
+                        region_address + region_size < region_address)
+                    {
+                        return false;
+                    }
+
+                    info->regs[i].address = region_address;
+                    info->regs[i].size = region_size;
+                }
+
+                info->reg_count = count;
+                return true;
+            }
+
+            depth--;
+        }
+        else if (token == FDT_PROP)
+        {
+            if (depth == 0 || end - offset < 8)
+                return false;
+
+            u32 property_length = read_be32(base + offset);
+            u32 name_offset = read_be32(base + offset + 4);
+
+            offset += 8;
+
+            if (property_length > end - offset)
+                return false;
+
+            const char *name = fdt_string(
+                base,
+                total,
+                strings_offset,
+                strings_size,
+                name_offset
+            );
+
+            if (!name)
+                return false;
+
+            const u8 *data = base + offset;
+
+            fdt_device_node_t *node = &nodes[depth - 1];
+
+            if (fdt_name_equals(name, "#address-cells"))
+            {
+                if (property_length != 4)
+                    return false;
+
+                node->address_cells = read_be32(data);
+            }
+            else if (fdt_name_equals(name, "#size-cells"))
+            {
+                if (property_length != 4)
+                    return false;
+
+                node->size_cells = read_be32(data);
+            }
+            else if (fdt_name_equals(name, "compatible"))
+            {
+                node->compatible_match =
+                    fdt_compatible_matches(
+                        data,
+                        property_length,
+                        compatible
+                    );
+            }
+            else if (fdt_name_equals(name, "reg"))
+            {
+                node->reg_data = data;
+                node->reg_length = property_length;
+            }
+
+            offset = align4(offset + property_length);
+
+            if (offset > end)
+                return false;
+        }
+        else if (token == FDT_NOP)
+        {
+            continue;
+        }
+        else if (token == FDT_END)
+        {
+            break;
+        }
+        else
+        {
+            return false;
+        }
+    }
+
+    return false;
+}
+
 void fdt_inspect(const void *address)
 {
     if (!fdt_validate(address))

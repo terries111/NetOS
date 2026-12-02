@@ -43,6 +43,19 @@ typedef struct
     fdt_reservation_t reservations[FDT_MAX_RESERVATIONS];
 
 } fdt_memory_info_t;
+#define FDT_MAX_REGIONS 8U
+
+typedef struct
+{
+    u64 address;
+    u64 size;
+} fdt_reg_t;
+
+typedef struct
+{
+    u32 reg_count;
+    fdt_reg_t regs[FDT_MAX_REGIONS];
+} fdt_device_info_t;
 
 u32 fdt_get_total_size(const void *address);
 
@@ -53,6 +66,11 @@ bool fdt_get_memory_info(
     fdt_memory_info_t *info
 );
 
+bool fdt_get_device_info(
+    const void *address,
+    const char *compatible,
+    fdt_device_info_t *info
+);
 void fdt_inspect(const void *address);
 
 #endif
