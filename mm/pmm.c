@@ -257,8 +257,26 @@ bool pmm_init(
     u64 kernel_end =
         (u64)(usize)__kernel_end;
 
-    if (kernel_end <= kernel_start)
+    u64 managed_end =
+        pmm_base + pmm_page_count * NETOS_PAGE_SIZE;
+
+    if (kernel_end <= kernel_start ||
+        kernel_start < pmm_base ||
+        kernel_end > managed_end)
+    {
         return false;
+    }
+
+    /* Reserve all RAM below the kernel load address. */
+
+    if (!pmm_reserve_range(
+            pmm_base,
+            kernel_start - pmm_base))
+    {
+        return false;
+    }
+
+    /* Reserve the kernel image, including allocator bitmaps. */
 
     if (!pmm_reserve_range(
             kernel_start,

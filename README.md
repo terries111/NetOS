@@ -51,5 +51,5 @@ An original ARM64 operating system developed from scratch.
 
     make run
 
-NetOS is an independently developed operating system.
-It does not use the Linux kernel.
+NetOS is an independently developed operating system
+It does not use the Linux kernel

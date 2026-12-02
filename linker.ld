@@ -8,7 +8,7 @@ PHDRS
 
 SECTIONS
 {
-    . = 0x40080000;
+    . = 0x40200000;
 
     __kernel_start = .;
 

@@ -38,6 +38,8 @@ C_SOURCES := \
     drivers/uart/pl011.c \
     mm/memory_map.c \
     mm/pmm.c \
+    mm/mmu.c \
+    mm/heap.c \
     devicetree/fdt.c
 
 ASM_SOURCES := \

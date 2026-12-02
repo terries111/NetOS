@@ -1,0 +1,13 @@
+# Generated build files
+/build/
+
+# Compiled artifacts
+*.o
+*.elf
+*.map
+
+# Generated device trees
+*.dtb
+
+# Runtime logs
+*.log

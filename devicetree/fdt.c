@@ -67,6 +67,19 @@ bool fdt_validate(const void *address)
 
     u32 compatible =
         read_be32(&header->last_comp_version);
+kprintf("\n========== FDT HEADER DEBUG ==========\n");
+
+kprintf("Magic:          0x%x\n", magic);
+kprintf("Total size:     %u\n", total);
+kprintf("Structure off:  %u\n", structure);
+kprintf("Strings off:    %u\n", strings);
+kprintf("Reservations:   %u\n", reservations);
+kprintf("Structure size: %u\n", structure_size);
+kprintf("Strings size:   %u\n", strings_size);
+kprintf("Version:        %u\n", version);
+kprintf("Compatible:     %u\n", compatible);
+
+kprintf("=====================================\n");
 
     if (magic != FDT_MAGIC)
         return false;
