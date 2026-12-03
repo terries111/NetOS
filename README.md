@@ -22,22 +22,6 @@ An original ARM64 operating system developed from scratch.
 - QEMU
 - GDB
 
-## Current development objectives
-
-1. Kernel initialization
-2. UART hardware driver
-3. Kernel logging
-4. CPU diagnostics
-5. Device-tree parsing
-6. Exception infrastructure
-7. Physical memory management
-8. Virtual memory
-9. Interrupt handling
-10. Process scheduling
-11. Networking
-12. Filesystem
-13. User-space applications
-
 ## Build
 
     make
@@ -52,4 +36,4 @@ An original ARM64 operating system developed from scratch.
     make run
 
 NetOS is an independently developed operating system
-It does not use the Linux kernel
+It does not use the Linux kernel.
