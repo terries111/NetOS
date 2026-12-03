@@ -2,7 +2,7 @@
 #define NETOS_CONFIG_H
 
 #define NETOS_NAME              "NetOS"
-#define NETOS_VERSION           "0.1.0"
+#define NETOS_VERSION           "0.1.9"
 #define NETOS_ARCH              "AArch64"
 #define NETOS_CODENAME          "Foundation"
 
