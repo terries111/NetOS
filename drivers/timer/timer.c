@@ -1,3 +1,4 @@
+
 #include "../../include/kernel.h"
 
 #include "timer.h"
@@ -9,6 +10,9 @@
 static volatile u64 timer_ticks;
 static u32 timer_interval;
 
+static u64 timer_frequency_hz;
+static u64 timer_start_counter;
+
 static inline u64 read_counter_frequency(void)
 {
     u64 frequency;
@@ -19,6 +23,18 @@ static inline u64 read_counter_frequency(void)
     );
 
     return frequency;
+}
+
+static inline u64 read_counter(void)
+{
+    u64 counter;
+
+    __asm__ volatile(
+        "mrs %0, cntvct_el0"
+        : "=r"(counter)
+    );
+
+    return counter;
 }
 
 static inline void write_timer_value(u32 value)
@@ -53,6 +69,8 @@ bool timer_init(void)
     if (!timer_interval)
         return false;
 
+    timer_frequency_hz = frequency;
+    timer_start_counter = read_counter();
     timer_ticks = 0;
 
     /* Disable the virtual timer during configuration. */
@@ -97,6 +115,36 @@ u64 timer_get_ticks(void)
 {
     return timer_ticks;
 }
+
+u64 timer_get_frequency(void)
+{
+    return timer_frequency_hz;
+}
+
+u64 timer_get_uptime_ms(void)
+{
+    if (!timer_frequency_hz)
+        return 0;
+
+    u64 elapsed = read_counter() - timer_start_counter;
+
+    u64 whole_seconds = elapsed / timer_frequency_hz;
+    u64 remaining_ticks = elapsed % timer_frequency_hz;
+
+    return (whole_seconds * 1000) +
+           ((remaining_ticks * 1000) / timer_frequency_hz);
+}
+
+u64 timer_get_uptime_seconds(void)
+{
+    if (!timer_frequency_hz)
+        return 0;
+
+    u64 elapsed = read_counter() - timer_start_counter;
+
+    return elapsed / timer_frequency_hz;
+}
+
 void timer_debug(void)
 {
     u64 control;
@@ -112,6 +160,7 @@ void timer_debug(void)
                      : "=r"(start));
 
     /* Wait for 250 milliseconds. */
+
     while (1)
     {
         __asm__ volatile("mrs %0, cntvct_el0"

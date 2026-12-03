@@ -535,39 +535,45 @@ NORETURN void kernel_main(u64 dtb_address)
 
     uart_puts("============================================\n");
 
-/* ========================================================
-   9. Enable IRQs and test the generic timer
-   ======================================================== */
 
-u64 last_reported_tick = 0;
+    /* ========================================================
+       9. Enable IRQs and report system uptime
+       ======================================================== */
 
-log_info("Enabling CPU IRQ exceptions");
+    log_info("Enabling CPU IRQ exceptions");
 
-/* Unmask IRQ exceptions (DAIF.I). */
+    /* Unmask IRQ exceptions (DAIF.I). */
 
-__asm__ volatile(
-    "msr daifclr, #2"
-    ::: "memory"
-);
+    __asm__ volatile(
+        "msr daifclr, #2"
+        ::: "memory"
+    );
 
-log_info("CPU IRQ exceptions enabled");
-timer_debug();
-gicv2_debug();
+    log_info("CPU IRQ exceptions enabled");
 
-while (1)
-{
-    u64 ticks = timer_get_ticks();
+    timer_debug();
+    gicv2_debug();
 
-    if (ticks >= last_reported_tick + 10)
+    /* Report system uptime. */
+
+    u64 last_reported_second = 0;
+
+    while (1)
     {
-        last_reported_tick += 10;
+        u64 uptime_ms = timer_get_uptime_ms();
+        u64 uptime_seconds = uptime_ms / 1000;
 
-        kprintf(
-            "[TIMER] Tick count: %llu\n",
-            (unsigned long long)ticks
-        );
+        if (uptime_seconds > last_reported_second)
+        {
+            last_reported_second = uptime_seconds;
+
+            kprintf(
+                "[CLOCK] Uptime: %llu ms (%llu seconds)\n",
+                (unsigned long long)uptime_ms,
+                (unsigned long long)uptime_seconds
+            );
+        }
+
+        __asm__ volatile("wfi");
     }
-
-    __asm__ volatile("wfi");
-}
 }
