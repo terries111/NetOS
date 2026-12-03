@@ -11,4 +11,6 @@ u64 timer_get_ticks(void);
 
 void timer_interrupt_handler(u32 interrupt_id);
 
+void timer_debug(void);
+
 #endif

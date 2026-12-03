@@ -8,8 +8,8 @@
 
 _start:
 
-    /* QEMU bare-metal ELF boot: DTB resides at RAM base */
-    movz x20, #0x4010, lsl #16
+    /* QEMU bare-metal ELF boot: DTB is at RAM base */
+    movz x20, #0x4000, lsl #16
 
     /* Mask interrupts during early initialization */
     msr daifset, #0xf

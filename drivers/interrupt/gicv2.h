@@ -13,4 +13,6 @@ void gicv2_end_interrupt(u32 acknowledge_token);
 
 bool gicv2_enable_interrupt(u32 interrupt_id);
 
+void gicv2_debug(void);
+
 #endif

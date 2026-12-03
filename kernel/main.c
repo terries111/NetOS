@@ -551,6 +551,8 @@ __asm__ volatile(
 );
 
 log_info("CPU IRQ exceptions enabled");
+timer_debug();
+gicv2_debug();
 
 while (1)
 {

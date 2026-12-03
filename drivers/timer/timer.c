@@ -1,3 +1,5 @@
+#include "../../include/kernel.h"
+
 #include "timer.h"
 
 #include "../interrupt/interrupt.h"
@@ -94,4 +96,55 @@ void timer_interrupt_handler(u32 interrupt_id)
 u64 timer_get_ticks(void)
 {
     return timer_ticks;
+}
+void timer_debug(void)
+{
+    u64 control;
+    u64 remaining;
+    u64 frequency;
+    u64 counter;
+    u64 start;
+
+    __asm__ volatile("mrs %0, cntfrq_el0"
+                     : "=r"(frequency));
+
+    __asm__ volatile("mrs %0, cntvct_el0"
+                     : "=r"(start));
+
+    /* Wait for 250 milliseconds. */
+    while (1)
+    {
+        __asm__ volatile("mrs %0, cntvct_el0"
+                         : "=r"(counter));
+
+        if (counter - start >= frequency / 4)
+            break;
+    }
+
+    __asm__ volatile("mrs %0, cntv_ctl_el0"
+                     : "=r"(control));
+
+    __asm__ volatile("mrs %0, cntv_tval_el0"
+                     : "=r"(remaining));
+
+    kprintf("[TIMER DEBUG] Control: 0x%llx\n",
+            (unsigned long long)control);
+
+    kprintf("[TIMER DEBUG] Remaining: %lld\n",
+            (long long)(i32)remaining);
+
+    kprintf("[TIMER DEBUG] Frequency: %llu Hz\n",
+            (unsigned long long)frequency);
+
+    kprintf("[TIMER DEBUG] Counter: %llu\n",
+            (unsigned long long)counter);
+
+    kprintf("[TIMER DEBUG] Expired: %s\n",
+            (control & 4) ? "YES" : "NO");
+
+    kprintf("[TIMER DEBUG] Masked: %s\n",
+            (control & 2) ? "YES" : "NO");
+
+    kprintf("[TIMER DEBUG] Software ticks: %llu\n",
+            (unsigned long long)timer_get_ticks());
 }

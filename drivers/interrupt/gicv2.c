@@ -1,4 +1,4 @@
-
+#include "../../include/kernel.h"
 #include "gicv2.h"
 
 /* GIC Distributor registers */
@@ -9,6 +9,7 @@
 #define GICD_ICENABLER  0x180
 #define GICD_IPRIORITYR 0x400
 #define GICD_ITARGETSR  0x800
+#define GICD_ISPENDR    0x200
 
 /* GIC CPU interface registers */
 #define GICC_CTLR       0x000
@@ -16,6 +17,7 @@
 #define GICC_BPR        0x008
 #define GICC_IAR         0x00C
 #define GICC_EOIR        0x010
+#define GICC_HPPIR       0x018
 
 static volatile u32 *gicd;
 static volatile u32 *gicc;
@@ -74,6 +76,14 @@ bool gicv2_init(
     {
         mmio_write(gicd, GICD_IGROUPR + i * 4, 0xFFFFFFFF);
     }
+/* Configure timer interrupt 27 as Group 0. */
+
+u32 group0 = mmio_read(gicd, GICD_IGROUPR);
+
+group0 &= ~(1U << 27);
+
+mmio_write(gicd, GICD_IGROUPR, group0);
+
 
     /* Set default interrupt priorities. */
 
@@ -96,12 +106,13 @@ bool gicv2_init(
 
     __asm__ volatile("dsb sy" ::: "memory");
 
-    /* Enable distributor and CPU interface. */
+/* Enable the non-secure GIC distributor and CPU interface. */
 
-    mmio_write(gicd, GICD_CTLR, 1);
-    mmio_write(gicc, GICC_CTLR, 1);
+mmio_write(gicd, GICD_CTLR, 5);
+mmio_write(gicc, GICC_CTLR, 1);
 
-    __asm__ volatile("dsb sy" ::: "memory");
+__asm__ volatile("dsb sy" ::: "memory");
+
     __asm__ volatile("isb" ::: "memory");
 
     return true;
@@ -130,4 +141,61 @@ bool gicv2_enable_interrupt(u32 interrupt_id)
     __asm__ volatile("dsb sy" ::: "memory");
 
     return true;
+}
+
+void gicv2_debug(void)
+{
+    u32 distributor_control =
+        mmio_read(gicd, GICD_CTLR);
+
+    u32 cpu_control =
+        mmio_read(gicc, GICC_CTLR);
+
+    u32 priority_mask =
+        mmio_read(gicc, GICC_PMR);
+
+    u32 group =
+        mmio_read(gicd, GICD_IGROUPR);
+
+    u32 enabled =
+        mmio_read(gicd, GICD_ISENABLER);
+
+    u32 pending =
+        mmio_read(gicd, GICD_ISPENDR);
+u32 highest_pending =
+    mmio_read(gicc, GICC_HPPIR);
+
+u32 typer =
+    mmio_read(gicd, GICD_TYPER);
+
+    kprintf("[GIC DEBUG] Distributor control: 0x%x\n",
+            distributor_control);
+
+    kprintf("[GIC DEBUG] CPU interface control: 0x%x\n",
+            cpu_control);
+
+    kprintf("[GIC DEBUG] Priority mask: 0x%x\n",
+            priority_mask);
+
+    kprintf("[GIC DEBUG] Group register 0: 0x%x\n",
+            group);
+
+    kprintf("[GIC DEBUG] Enable register 0: 0x%x\n",
+            enabled);
+
+    kprintf("[GIC DEBUG] Pending register 0: 0x%x\n",
+            pending);
+
+    kprintf("[GIC DEBUG] Timer interrupt 27 enabled: %s\n",
+            (enabled & (1U << 27)) ? "YES" : "NO");
+
+    kprintf("[GIC DEBUG] Timer interrupt 27 pending: %s\n",
+            (pending & (1U << 27)) ? "YES" : "NO");
+
+kprintf("[GIC DEBUG] Highest pending interrupt: %u\n",
+        highest_pending & 0x3FF);
+
+kprintf("[GIC DEBUG] Security extensions: %s\n",
+        (typer & (1U << 10)) ? "YES" : "NO");
+
 }
