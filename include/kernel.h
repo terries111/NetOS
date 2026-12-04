@@ -35,7 +35,50 @@ u64 cpu_read_counter(void);
 /* Kernel management */
 
 NORETURN void kernel_main(u64 dtb_address);
-NORETURN void kernel_panic(const char *reason);
+
+/* Kernel panic and failure diagnostics */
+
+NORETURN void kernel_panic_at(
+    const char *reason,
+    const char *file,
+    u32 line,
+    const char *function
+);
+
+/* Automatically attach source information to panic calls. */
+
+#define kernel_panic(reason) \
+    kernel_panic_at((reason), __FILE__, (u32)__LINE__, __func__)
+
+/* Kernel assertion macros. */
+
+#define KASSERT(condition) \
+    do \
+    { \
+        if (!(condition)) \
+        { \
+            kernel_panic_at( \
+                "Assertion failed: " #condition, \
+                __FILE__, \
+                (u32)__LINE__, \
+                __func__ \
+            ); \
+        } \
+    } while (0)
+
+#define KASSERT_MSG(condition, message) \
+    do \
+    { \
+        if (!(condition)) \
+        { \
+            kernel_panic_at( \
+                (message), \
+                __FILE__, \
+                (u32)__LINE__, \
+                __func__ \
+            ); \
+        } \
+    } while (0)
 
 /* Device tree */
 

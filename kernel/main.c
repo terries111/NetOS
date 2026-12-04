@@ -401,6 +401,10 @@ NORETURN void kernel_main(u64 dtb_address)
 
     if (!heap_init())
         kernel_panic("Kernel heap initialization failed");
+/* Temporary assertion test. */
+
+KASSERT(1 == 1);
+KASSERT_MSG(2 + 2 == 4, "Basic arithmetic assertion failed");
 
     heap_stats_t heap_stats;
     heap_get_stats(&heap_stats);

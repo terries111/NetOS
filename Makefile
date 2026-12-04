@@ -74,7 +74,7 @@ $(KERNEL): $(OBJECTS) linker.ld
 
 clean:
 	@echo "[CLEAN] Removing previous build"
-	rm -rf $(BUILD)/*.o $(BUILD)/*.elf $(BUILD)/*.map
+	rm -rf $(BUILD)
 
 check: $(KERNEL)
 	@echo "========== NETOS ELF VERIFICATION =========="
