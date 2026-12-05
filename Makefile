@@ -33,6 +33,8 @@ C_SOURCES := \
     kernel/panic.c \
     kernel/log.c \
     kernel/printf.c \
+    kernel/string.c \
+    kernel/tests/string_test.c \
     kernel/cpu.c \
     kernel/exception.c \
     drivers/uart/pl011.c \
@@ -43,7 +45,9 @@ C_SOURCES := \
     mm/pmm.c \
     mm/mmu.c \
     mm/heap.c \
-    devicetree/fdt.c
+    devicetree/fdt.c \
+    kernel/number.c \
+    kernel/tests/number_test.c
 
 ASM_SOURCES := \
     boot/entry.S \

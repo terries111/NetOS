@@ -9,8 +9,10 @@ void memory_map_init(void)
 {
     log_info("Kernel memory layout inspection");
 
+#if NETOS_DEBUG
+
     kprintf(
-        "[MEM] Kernel start: 0x%llx\n",
+        "\n[MEM] Kernel start: 0x%llx\n",
         (unsigned long long)(usize)__kernel_start
     );
 
@@ -36,6 +38,8 @@ void memory_map_init(void)
         "[MEM] Kernel image size: %llu bytes\n",
         (unsigned long long)kernel_size
     );
+
+#endif
 
     log_info("Memory layout inspection completed");
 }

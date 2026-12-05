@@ -20,6 +20,8 @@ void log_debug(const char *message);
 void log_warn(const char *message);
 void log_error(const char *message);
 void log_critical(const char *message);
+void number_test(void);
+void boot_status(const char *component, bool success);
 
 /* Formatting */
 
@@ -34,6 +36,7 @@ u64 cpu_read_counter(void);
 
 /* Kernel management */
 
+void string_test(void);
 NORETURN void kernel_main(u64 dtb_address);
 
 /* Kernel panic and failure diagnostics */

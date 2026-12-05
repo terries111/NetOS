@@ -6,7 +6,33 @@
 #include "../mm/heap.h"
 #include "../drivers/interrupt/gicv2.h"
 #include "../drivers/timer/timer.h"
+#include "../include/string.h"
+static void print_uptime_number(u64 value)
+{
+    if (value < 10)
+        uart_putc('0');
 
+    kprintf("%llu", (unsigned long long)value);
+}
+
+static void print_uptime_status(u64 uptime_seconds)
+{
+    u64 hours = uptime_seconds / 3600;
+    u64 minutes = (uptime_seconds % 3600) / 60;
+    u64 seconds = uptime_seconds % 60;
+
+    uart_puts("\rNETOS | AArch64                         UP ");
+
+    print_uptime_number(hours);
+    uart_putc(':');
+
+    print_uptime_number(minutes);
+    uart_putc(':');
+
+    print_uptime_number(seconds);
+
+    uart_puts("   ");
+}
 NORETURN void kernel_main(u64 dtb_address)
 {
     /* ========================================================
@@ -17,26 +43,30 @@ NORETURN void kernel_main(u64 dtb_address)
     log_init();
 
     uart_puts("\n");
-    uart_puts("============================================\n");
-    uart_puts("       NetOS - Original ARM64 Operating System\n");
-    uart_puts("============================================\n");
+    uart_puts("\x1b[1;36mNETOS\x1b[0m\n");
+    uart_puts("AArch64 Operating System\n");
+    uart_puts("----------------------------------------\n");
 
-    log_info("NetOS kernel entry reached");
-
-    kprintf("Version: %s\n", NETOS_VERSION);
-    kprintf("Architecture: %s\n", NETOS_ARCH);
-    kprintf("Codename: %s\n", NETOS_CODENAME);
+    kprintf("Version %s | %s | %s\n\n",
+            NETOS_VERSION,
+            NETOS_ARCH,
+            NETOS_CODENAME);
 
     /* ========================================================
        2. CPU diagnostics
        ======================================================== */
 
-    log_info("Inspecting processor");
+    boot_status("Processor initialization", true);
 
-    u64 current_el = cpu_read_currentel() >> 2;
+u64 current_el = cpu_read_currentel() >> 2;
+
+#if NETOS_DEBUG
     u64 mpidr = cpu_read_mpidr();
     u64 daif = cpu_read_daif();
     u64 counter = cpu_read_counter();
+#endif
+
+#if NETOS_DEBUG
 
     kprintf("Current exception level: EL%llu\n",
             (unsigned long long)current_el);
@@ -50,10 +80,12 @@ NORETURN void kernel_main(u64 dtb_address)
     kprintf("Architectural timer counter: %llu\n",
             (unsigned long long)counter);
 
+#endif
+
     if (current_el != 1)
         kernel_panic("Kernel failed to enter EL1");
 
-    log_info("Processor initialization verified");
+    boot_status("Processor verification", true);
 
     /* ========================================================
        3. Initialize exception handling
@@ -65,23 +97,25 @@ NORETURN void kernel_main(u64 dtb_address)
        4. Validate and inspect the device tree
        ======================================================== */
 
-    log_info("Inspecting virtual hardware");
-
+    boot_status("Device tree discovery", true);
+#if NETOS_DEBUG
     kprintf("Device tree address: 0x%llx\n",
             (unsigned long long)dtb_address);
-
+#endif
     if (!fdt_validate((const void *)dtb_address))
     {
         kernel_panic("Invalid or missing device tree");
     }
 
+#if NETOS_DEBUG
     fdt_inspect((const void *)dtb_address);
+#endif
 
     /* ========================================================
        5. Discover physical memory
        ======================================================== */
 
-    log_info("Discovering physical memory");
+    boot_status("Physical memory discovery", true);
 
     fdt_memory_info_t memory_info;
 
@@ -113,6 +147,8 @@ NORETURN void kernel_main(u64 dtb_address)
         kernel_panic("GICv2 register regions missing");
     }
 
+#if NETOS_DEBUG
+
     kprintf(
         "[GIC] Distributor: 0x%llx, size: 0x%llx\n",
         (unsigned long long)gic_info.regs[0].address,
@@ -124,6 +160,9 @@ NORETURN void kernel_main(u64 dtb_address)
         (unsigned long long)gic_info.regs[1].address,
         (unsigned long long)gic_info.regs[1].size
     );
+#endif
+
+    #if NETOS_DEBUG
 
     u64 memory_end =
         memory_info.memory_base + memory_info.memory_size;
@@ -159,11 +198,11 @@ NORETURN void kernel_main(u64 dtb_address)
 
     }
 
-    log_info("Physical memory discovery completed");
+    boot_status("Physical memory discovery complete", true);
 
-    /* Initialize physical page allocator */
+    #endif
 
-    log_info("Initializing physical memory manager");
+    boot_status("Physical memory manager", true);
 
     u32 dtb_size =
         fdt_get_total_size((const void *)dtb_address);
@@ -213,9 +252,11 @@ NORETURN void kernel_main(u64 dtb_address)
         kernel_panic("Physical page deallocation failed");
     }
 
-    log_info("Physical page allocation tests passed");
+    boot_status("Physical page allocation tests", true);
 
-    /* Display memory statistics */
+#if NETOS_DEBUG
+
+    /* Display physical memory statistics. */
 
     pmm_stats_t pmm_stats;
     pmm_get_stats(&pmm_stats);
@@ -235,6 +276,7 @@ NORETURN void kernel_main(u64 dtb_address)
     kprintf("[PMM] Page size:       %u bytes\n",
             NETOS_PAGE_SIZE);
 
+#endif
 
 
     /* ========================================================
@@ -247,7 +289,7 @@ NORETURN void kernel_main(u64 dtb_address)
        7. Initialize AArch64 virtual memory
        ======================================================== */
 
-    log_info("Initializing AArch64 MMU");
+    boot_status("Virtual memory initialization", true);
 
     if (!mmu_init())
         kernel_panic("AArch64 MMU initialization failed");
@@ -258,7 +300,7 @@ NORETURN void kernel_main(u64 dtb_address)
        7A. Initialize GICv2 interrupt controller
        ======================================================== */
 
-    log_info("Initializing GICv2 interrupt controller");
+    boot_status("Interrupt controller", true);
 
     if (!gicv2_init(
             gic_info.regs[0].address,
@@ -310,7 +352,7 @@ NORETURN void kernel_main(u64 dtb_address)
     if (dtb_physical != dtb_address)
         kernel_panic("Device tree identity mapping failed");
 
-    log_info("Virtual address translation tests passed");
+    boot_status("Virtual address translation", true);
 
     /* ========================================================
        Dynamic 4 KiB page mapping tests
@@ -398,13 +440,17 @@ NORETURN void kernel_main(u64 dtb_address)
        ======================================================== */
 
     log_info("Initializing kernel heap");
+if (!heap_init())
+    kernel_panic("Kernel heap initialization failed");
 
-    if (!heap_init())
-        kernel_panic("Kernel heap initialization failed");
+boot_status("Kernel heap initialization", true);
+
 /* Temporary assertion test. */
 
-KASSERT(1 == 1);
-KASSERT_MSG(2 + 2 == 4, "Basic arithmetic assertion failed");
+string_test();
+number_test();
+
+#if NETOS_DEBUG
 
     heap_stats_t heap_stats;
     heap_get_stats(&heap_stats);
@@ -415,23 +461,31 @@ KASSERT_MSG(2 + 2 == 4, "Basic arithmetic assertion failed");
 
     kprintf("[HEAP] Free memory: %llu bytes\n",
             (unsigned long long)heap_stats.free_bytes);
-    kprintf("[MMU] MMU enabled: YES\\n");
 
-    kprintf("[MMU] Kernel virtual:  0x%llx\\n",
+#endif
+
+#if NETOS_DEBUG
+
+    kprintf("[MMU] MMU enabled: YES\n");
+
+    kprintf("[MMU] Kernel virtual:  0x%llx\n",
             (unsigned long long)kernel_virtual);
 
-    kprintf("[MMU] Kernel physical: 0x%llx\\n",
+    kprintf("[MMU] Kernel physical: 0x%llx\n",
             (unsigned long long)kernel_physical);
 
-    kprintf("[MMU] UART physical:   0x%llx\\n",
+    kprintf("[MMU] UART physical:   0x%llx\n",
             (unsigned long long)uart_physical);
 
-    kprintf("[MMU] DTB physical:    0x%llx\\n",
+    kprintf("[MMU] DTB physical:    0x%llx\n",
             (unsigned long long)dtb_physical);
 
-    kprintf("[MMU] Page granule:    4096 bytes\\n");
-    kprintf("[MMU] VA width:        39 bits\\n");
-    kprintf("[MMU] Block size:      2 MiB\\n");
+    kprintf("[MMU] Page granule:    4096 bytes\n");
+    kprintf("[MMU] VA width:        39 bits\n");
+    kprintf("[MMU] Block size:      2 MiB\n");
+
+#endif
+
     /* ========================================================
        11. Test dynamic heap allocation
        ======================================================== */
@@ -511,21 +565,25 @@ KASSERT_MSG(2 + 2 == 4, "Basic arithmetic assertion failed");
     if (!kfree(heap_test_reuse))
         kernel_panic("Heap reuse cleanup failed");
 
-    heap_get_stats(&heap_stats);
+#if NETOS_DEBUG
+
+    heap_stats_t final_heap_stats;
+    heap_get_stats(&final_heap_stats);
 
     kprintf("[HEAP] Total capacity: %llu bytes\n",
-            (unsigned long long)heap_stats.total_bytes);
+            (unsigned long long)final_heap_stats.total_bytes);
 
     kprintf("[HEAP] Free bytes: %llu\n",
-            (unsigned long long)heap_stats.free_bytes);
+            (unsigned long long)final_heap_stats.free_bytes);
 
     kprintf("[HEAP] Allocated blocks: %llu\n",
-            (unsigned long long)heap_stats.allocated_blocks);
+            (unsigned long long)final_heap_stats.allocated_blocks);
 
     kprintf("[HEAP] Free blocks: %llu\n",
-            (unsigned long long)heap_stats.free_blocks);
+            (unsigned long long)final_heap_stats.free_blocks);
 
-    log_info("Heap allocation tests passed");
+#endif
+    boot_status("Heap allocation tests", true);
 
     /* ========================================================
        9. Complete kernel initialization
@@ -534,8 +592,8 @@ KASSERT_MSG(2 + 2 == 4, "Basic arithmetic assertion failed");
     uart_puts("\n");
     uart_puts("============================================\n");
 
-    log_info("NetOS initialization completed");
-    log_info("Kernel is operational");
+    boot_status("Kernel runtime utilities", true);
+    uart_puts("\nNetOS is ready.\n");
 
     uart_puts("============================================\n");
 
@@ -555,27 +613,26 @@ KASSERT_MSG(2 + 2 == 4, "Basic arithmetic assertion failed");
 
     log_info("CPU IRQ exceptions enabled");
 
+#if NETOS_DEBUG
     timer_debug();
     gicv2_debug();
+#endif
 
-    /* Report system uptime. */
+    /* Persistent system uptime display. */
 
-    u64 last_reported_second = 0;
+    u64 uptime_seconds = timer_get_uptime_seconds();
+    u64 last_reported_second = uptime_seconds;
+
+    print_uptime_status(uptime_seconds);
 
     while (1)
     {
-        u64 uptime_ms = timer_get_uptime_ms();
-        u64 uptime_seconds = uptime_ms / 1000;
+        uptime_seconds = timer_get_uptime_seconds();
 
-        if (uptime_seconds > last_reported_second)
+        if (uptime_seconds != last_reported_second)
         {
             last_reported_second = uptime_seconds;
-
-            kprintf(
-                "[CLOCK] Uptime: %llu ms (%llu seconds)\n",
-                (unsigned long long)uptime_ms,
-                (unsigned long long)uptime_seconds
-            );
+            print_uptime_status(uptime_seconds);
         }
 
         __asm__ volatile("wfi");
