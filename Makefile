@@ -1,14 +1,57 @@
+
+# ============================================================
+# NetOS Build Configuration
+# ============================================================
+
 CC := gcc
 
-TARGET := aarch64
+ARCH ?= aarch64
+CPU ?= cortex-a53
 
-BUILD := build
+BUILD_ROOT ?= build
+BUILD_MODE ?= release
 
+BUILD := $(BUILD_ROOT)/$(BUILD_MODE)
 KERNEL := $(BUILD)/netos.elf
+
+QEMU ?= qemu-system-aarch64
+QEMU_MEMORY ?= 512M
+QEMU_CPUS ?= 1
+
+# ============================================================
+# Architecture Validation
+# ============================================================
+
+ifneq ($(ARCH),aarch64)
+    $(error Unsupported ARCH '$(ARCH)'. NetOS currently supports aarch64)
+endif
+
+# ============================================================
+# Build Mode Configuration
+# ============================================================
+
+ifeq ($(BUILD_MODE),release)
+    OPTIMIZATION := -O2
+    DEBUG_FLAGS :=
+    NETOS_DEBUG := 0
+    NETOS_LOG_LEVEL := 2
+else ifeq ($(BUILD_MODE),debug)
+    OPTIMIZATION := -O0
+    DEBUG_FLAGS := -g3
+    NETOS_DEBUG := 1
+    NETOS_LOG_LEVEL := 0
+else
+    $(error Invalid BUILD_MODE '$(BUILD_MODE)'. Use release or debug)
+endif
+
+# ============================================================
+# Compiler Configuration
+# ============================================================
 
 CFLAGS := \
     -std=gnu11 \
-    -O2 \
+    $(OPTIMIZATION) \
+    $(DEBUG_FLAGS) \
     -Wall \
     -Wextra \
     -Werror \
@@ -20,13 +63,29 @@ CFLAGS := \
     -fno-unwind-tables \
     -fno-asynchronous-unwind-tables \
     -mgeneral-regs-only \
-    -mcpu=cortex-a53 \
+    -mcpu=$(CPU) \
+    -DNETOS_DEBUG=$(NETOS_DEBUG) \
+    -DNETOS_LOG_LEVEL=$(NETOS_LOG_LEVEL) \
+    -MMD \
+    -MP \
     -Iinclude
 
 ASFLAGS := \
-    -mcpu=cortex-a53
+    -mcpu=$(CPU) \
+    $(DEBUG_FLAGS)
 
-LDFLAGS := -nostdlib -static -no-pie -Wl,-z,max-page-size=4096 -Wl,-T,linker.ld -Wl,--build-id=none -Wl,-Map=build/netos.map
+LDFLAGS := \
+    -nostdlib \
+    -static \
+    -no-pie \
+    -Wl,-z,max-page-size=4096 \
+    -Wl,-T,linker.ld \
+    -Wl,--build-id=none \
+    -Wl,-Map=$(BUILD)/netos.map
+
+# ============================================================
+# Source Files
+# ============================================================
 
 C_SOURCES := \
     kernel/main.c \
@@ -53,9 +112,15 @@ ASM_SOURCES := \
     boot/entry.S \
     boot/vectors.S
 
-OBJECTS := \
-    $(patsubst %.c,$(BUILD)/%.o,$(C_SOURCES)) \
-    $(patsubst %.S,$(BUILD)/%.o,$(ASM_SOURCES))
+C_OBJECTS := $(patsubst %.c,$(BUILD)/%.o,$(C_SOURCES))
+ASM_OBJECTS := $(patsubst %.S,$(BUILD)/%.o,$(ASM_SOURCES))
+
+OBJECTS := $(C_OBJECTS) $(ASM_OBJECTS)
+DEPS := $(C_OBJECTS:.o=.d)
+
+# ============================================================
+# Build Targets
+# ============================================================
 
 .PHONY: all clean run inspect check debug
 
@@ -76,9 +141,17 @@ $(KERNEL): $(OBJECTS) linker.ld
 	$(CC) $(LDFLAGS) -o $@ $(OBJECTS)
 	@echo "[OK] NetOS kernel built successfully"
 
+# ============================================================
+# Cleanup
+# ============================================================
+
 clean:
-	@echo "[CLEAN] Removing previous build"
-	rm -rf $(BUILD)
+	@echo "[CLEAN] Removing previous builds"
+	rm -rf $(BUILD_ROOT)
+
+# ============================================================
+# Verification
+# ============================================================
 
 check: $(KERNEL)
 	@echo "========== NETOS ELF VERIFICATION =========="
@@ -97,12 +170,16 @@ inspect: $(KERNEL)
 	@echo "========== KERNEL MEMORY MAP =========="
 	cat $(BUILD)/netos.map
 
+# ============================================================
+# QEMU Execution
+# ============================================================
+
 run: $(KERNEL)
-	qemu-system-aarch64 \
+	$(QEMU) \
 		-machine virt,secure=off,virtualization=on,gic-version=2 \
-		-cpu cortex-a53 \
-		-smp 1 \
-		-m 512M \
+		-cpu $(CPU) \
+		-smp $(QEMU_CPUS) \
+		-m $(QEMU_MEMORY) \
 		-display none \
 		-monitor none \
 		-serial stdio \
@@ -111,11 +188,11 @@ run: $(KERNEL)
 		-kernel $(KERNEL)
 
 debug: $(KERNEL)
-	qemu-system-aarch64 \
+	$(QEMU) \
 		-machine virt,secure=off,virtualization=on,gic-version=2 \
-		-cpu cortex-a53 \
-		-smp 1 \
-		-m 512M \
+		-cpu $(CPU) \
+		-smp $(QEMU_CPUS) \
+		-m $(QEMU_MEMORY) \
 		-display none \
 		-monitor none \
 		-serial stdio \
@@ -124,3 +201,9 @@ debug: $(KERNEL)
 		-S \
 		-s \
 		-kernel $(KERNEL)
+
+# ============================================================
+# Automatic Header Dependencies
+# ============================================================
+
+-include $(DEPS)

@@ -21,7 +21,12 @@ enum
 
 static void log_write(u32 level, const char *message)
 {
+#if NETOS_LOG_LEVEL > 0
     if (level < NETOS_LOG_LEVEL)
+        return;
+#endif
+
+    if (level > LOG_LEVEL_CRITICAL)
         return;
 
     uart_puts("[NetOS] [");
@@ -30,7 +35,7 @@ static void log_write(u32 level, const char *message)
     uart_puts(message);
     uart_puts("\n");
 }
-
+	
 void log_init(void)
 {
     log_info("Logging subsystem initialized");
