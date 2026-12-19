@@ -64,6 +64,7 @@ CFLAGS := \
     -fno-asynchronous-unwind-tables \
     -mgeneral-regs-only \
     -mcpu=$(CPU) \
+    -mno-outline-atomics
     -DNETOS_DEBUG=$(NETOS_DEBUG) \
     -DNETOS_LOG_LEVEL=$(NETOS_LOG_LEVEL) \
     -MMD \
@@ -71,7 +72,7 @@ CFLAGS := \
     -Iinclude
 
 ASFLAGS := \
-    -mcpu=$(CPU) \
+    -mcpu=$(CPU)+nolse \
     $(DEBUG_FLAGS)
 
 LDFLAGS := \
@@ -106,8 +107,10 @@ C_SOURCES := \
     mm/heap.c \
     devicetree/fdt.c \
     kernel/number.c \
-    kernel/tests/number_test.c
-
+    kernel/tests/number_test.c \
+    kernel/tests/atomic_test.c \
+    kernel/tests/spinlock_test.c \
+    kernel/tests/mutex_test.c
 ASM_SOURCES := \
     boot/entry.S \
     boot/vectors.S

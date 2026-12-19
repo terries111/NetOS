@@ -449,6 +449,9 @@ boot_status("Kernel heap initialization", true);
 
 string_test();
 number_test();
+atomic_test();
+spinlock_test();
+mutex_test();
 
 #if NETOS_DEBUG
 
@@ -487,7 +490,7 @@ number_test();
 #endif
 
     /* ========================================================
-       11. Test dynamic heap allocation
+C       11. Test dynamic heap allocation
        ======================================================== */
 
     log_info("Testing heap allocation");

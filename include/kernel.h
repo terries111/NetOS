@@ -37,6 +37,9 @@ u64 cpu_read_counter(void);
 /* Kernel management */
 
 void string_test(void);
+void atomic_test(void);
+void spinlock_test(void);
+void mutex_test(void);
 NORETURN void kernel_main(u64 dtb_address);
 
 /* Kernel panic and failure diagnostics */
