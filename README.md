@@ -11,7 +11,7 @@ An original ARM64 operating system developed from scratch.
 
 ## Languages
 
-- C11
+- C
 - GNU AArch64 Assembly
 
 ## Development tools
